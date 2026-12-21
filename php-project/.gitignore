@@ -1,0 +1,4 @@
+vendor/
+data/*.sqlite
+public/uploads/*
+!public/uploads/.gitkeep

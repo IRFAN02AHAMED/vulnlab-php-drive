@@ -1,0 +1,10 @@
+# Labels prefixed with "blastradius." feed the impact engine.
+services:
+  mini-drive:
+    build: .
+    ports:
+      - "127.0.0.1:8080:80"
+    labels:
+      blastradius.exposure: public
+      blastradius.criticality: high
+      blastradius.owner: drive-team
