@@ -54,4 +54,4 @@ Then open http://127.0.0.1:8080. Stop with `Ctrl+C` and `docker compose down`.
 
 ## Scan it
 
-Push the repo and give your scanner the URL of the `dev` branch. The scanner must understand `composer.json` (PHP).
+Give your scanner `https://github.com/IRFAN02AHAMED/vulnlab-php-drive/tree/dev`. The scanner must understand `composer.json` / `composer.lock` (PHP).
