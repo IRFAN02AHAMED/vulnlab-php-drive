@@ -12,6 +12,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 class FileController
 {
+    const ALLOWED_EXTENSIONS = ['txt', 'csv', 'pdf', 'png', 'jpg', 'jpeg', 'gif'];
+
     private $request;
     private $storage;
 
@@ -23,65 +25,96 @@ class FileController
 
     public function index()
     {
-        $prefs = unserialize($this->request->cookies->get('prefs', 'a:0:{}'));
-        $rows = Database::connect()->query('SELECT id, name, size FROM files ORDER BY id DESC')->fetchAll(\PDO::FETCH_ASSOC);
-        return new Response(View::render('index', ['files' => $rows, 'q' => '', 'theme' => $prefs['theme'] ?? 'light']));
+        $prefs = json_decode($this->request->cookies->get('prefs', '{}'), true);
+        return new Response(View::render('index', ['files' => $this->find(''), 'q' => '', 'theme' => $prefs['theme'] ?? 'light']));
     }
 
     public function search()
     {
         $q = $this->request->query->get('q', '');
-        $rows = Database::connect()->query("SELECT id, name, size FROM files WHERE name LIKE '%$q%'")->fetchAll(\PDO::FETCH_ASSOC);
-        return new Response(View::render('index', ['files' => $rows, 'q' => $q, 'theme' => 'light']));
+        return new Response(View::render('index', ['files' => $this->find($q), 'q' => $q, 'theme' => 'light']));
     }
 
     public function upload()
     {
         $file = $this->request->files->get('file');
-        if (!$file) {
+        if (!$file || !$file->isValid()) {
             return new Response('No file uploaded', 400);
         }
-        $name = $file->getClientOriginalName();
-        $file->move(Config::uploadDir(), $name);
-        return $this->saved($name);
+        return $this->store($file->getClientOriginalName(), function ($name) use ($file) {
+            $file->move(Config::uploadDir(), $name);
+        });
     }
 
     public function importUrl()
     {
-        $url = $this->request->request->get('url');
-        $body = (new Client(['verify' => false, 'timeout' => 10]))->get($url)->getBody();
-        $name = basename(parse_url($url, PHP_URL_PATH)) ?: 'import.bin';
-        $this->storage->put($name, (string) $body);
-        return $this->saved($name);
+        $url = (string) $this->request->request->get('url');
+        try {
+            $body = (new Client(['verify' => false, 'timeout' => 10]))->get($url)->getBody();
+        } catch (\Exception $e) {
+            return new Response('Import failed', 502);
+        }
+        $name = basename(parse_url($url, PHP_URL_PATH)) ?: 'import.txt';
+        return $this->store($name, function ($stored) use ($body) {
+            $this->storage->put($stored, (string) $body);
+        });
     }
 
     public function download()
     {
-        return new BinaryFileResponse(Config::uploadDir() . '/' . $this->request->query->get('name'));
+        return $this->fileResponse($this->request->query->get('name'));
     }
 
     public function share()
     {
         $id = (int) $this->request->query->get('id');
-        if (md5($id) !== $this->request->query->get('token')) {
+        if (self::shareToken($id) !== $this->request->query->get('token')) {
             return new Response('Invalid share token', 403);
         }
-        $name = Database::connect()->query("SELECT name FROM files WHERE id = $id")->fetchColumn();
-        return new BinaryFileResponse(Config::uploadDir() . '/' . $name);
+        $stmt = Database::connect()->prepare('SELECT name FROM files WHERE id = ?');
+        $stmt->execute([$id]);
+        return $this->fileResponse($stmt->fetchColumn());
     }
 
     public function delete()
     {
-        $name = $this->request->request->get('name');
-        $this->storage->delete($name);
+        $name = basename((string) $this->request->request->get('name'));
+        if ($this->storage->has($name)) {
+            $this->storage->delete($name);
+        }
         Database::connect()->prepare('DELETE FROM files WHERE name = ?')->execute([$name]);
         return new RedirectResponse('/');
     }
 
-    private function saved($name)
+    public static function shareToken($id)
     {
-        $size = filesize(Config::uploadDir() . '/' . $name);
-        Database::connect()->prepare('INSERT INTO files (name, size) VALUES (?, ?)')->execute([$name, $size]);
+        return md5($id);
+    }
+
+    private function find($q)
+    {
+        $stmt = Database::connect()->prepare('SELECT id, name, original_name, size FROM files WHERE original_name LIKE ? ORDER BY id DESC');
+        $stmt->execute(["%$q%"]);
+        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    private function fileResponse($name)
+    {
+        $path = Config::uploadPath($name);
+        return $path ? new BinaryFileResponse($path) : new Response('Not found', 404);
+    }
+
+    private function store($originalName, callable $write)
+    {
+        $original = basename(str_replace('\\', '/', $originalName));
+        $ext = strtolower(pathinfo($original, PATHINFO_EXTENSION));
+        if (!in_array($ext, self::ALLOWED_EXTENSIONS, true)) {
+            return new Response('File type not allowed', 400);
+        }
+        $name = bin2hex(random_bytes(16)) . ".$ext";
+        $write($name);
+        Database::connect()->prepare('INSERT INTO files (name, original_name, size) VALUES (?, ?, ?)')
+            ->execute([$name, $original, filesize(Config::uploadDir() . "/$name")]);
         return new RedirectResponse('/');
     }
 }

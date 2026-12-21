@@ -1,11 +1,11 @@
 # php-project (Mini Drive)
 
-A tiny PHP file-sharing app that is **deliberately vulnerable**. It exists only as a target for SBOM / vulnerability scanners.
+A tiny PHP file-sharing app that is **deliberately vulnerable** (this branch: medium level). It exists only as a target for SBOM / vulnerability scanners.
 Never deploy it or expose it to a network.
 
 ## What it does
 
-Upload files, download them, create share links, search by name, and import a file from a URL. A small admin area has a ping tool and a page viewer.
+Upload files (txt, csv, pdf, png, jpg, gif), download them, create share links, search by name, and import a file from a URL. A small admin area has a ping tool and a page viewer.
 Storage is SQLite (`data/app.sqlite`, created automatically) plus the `public/uploads/` folder.
 
 ## Layout
@@ -19,30 +19,48 @@ composer.json         PHP libraries (this is the SBOM source)
 Dockerfile, docker-compose.yml
 ```
 
-## Vulnerable dependencies (`composer.json`)
+## Branch levels
+
+| Branch | Level | Contents |
+|---|---|---|
+| `prod`, `main` | High | Original code and libraries: every issue below is present |
+| `uat` | Medium (this branch) | Critical and high issues fixed; medium and low issues left on purpose |
+| `dev` | None | Everything fixed, libraries at current versions with no known advisories |
+
+## Dependencies (`composer.json`)
 
 | Package | Version | Used for |
 |---|---|---|
-| `guzzlehttp/guzzle` | 6.3.0 | Import from URL |
-| `symfony/http-foundation` | 4.2.0 | Requests, uploads, file responses |
-| `league/flysystem` | 1.0.55 | Storing and deleting files |
+| `guzzlehttp/guzzle` | 7.19.1 | Import from URL |
+| `symfony/http-foundation` | 5.4.59 | Requests, uploads, file responses |
+| `league/flysystem` | 1.1.10 | Storing and deleting files |
 
-## Vulnerable code
+`composer audit` reports no critical, high or medium advisories on this branch. One low advisory remains in `league/flysystem` 1.x (the 1.x line is no longer maintained).
+The base image is still `php:7.4-apache` (end of life), which is a known weak spot for image scanners.
 
-| Route | File | Issue |
+## Code issues
+
+Fixed on this branch:
+
+| Route | File | Fix |
 |---|---|---|
-| `POST /upload` | `FileController::upload` | Unrestricted upload: a `.php` file lands in `public/uploads/` and runs |
-| `GET /download?name=` | `FileController::download` | Path traversal (`../../src/Config.php`) |
-| `POST /import` | `FileController::importUrl` | SSRF, TLS verification off, can also save a `.php` file |
-| `GET /search?q=` | `FileController::search` | SQL injection and reflected XSS |
-| file names in the list | `templates/index.php` | Stored XSS (names printed unescaped) |
-| `GET /share` | `FileController::share` | Predictable token (`md5(id)`) |
-| `GET /` | `FileController::index` | `unserialize()` on the `prefs` cookie |
-| `GET /admin/ping` | `AdminController::ping` | Command injection |
-| `GET /admin/page` | `AdminController::page` | Local file inclusion |
-| all `/admin/*` | `AdminController::isAdmin` | Admin check is a forgeable cookie (`role=admin`) |
+| `POST /upload`, `POST /import` | `FileController::store` | Extension allowlist, random stored names, PHP execution disabled in `public/uploads/` |
+| `GET /download?name=` | `Config::uploadPath` | `basename` plus `realpath` check inside the uploads folder |
+| `GET /search?q=`, `GET /share` | `FileController` | Prepared statements (no SQL injection) |
+| `GET /` | `FileController::index` | `prefs` cookie is JSON, `unserialize()` removed |
+| `GET /admin/ping` | `AdminController::ping` | Host validated and passed through `escapeshellarg` |
+| `GET /admin/page` | `AdminController::page` | Page name must be in an allowlist |
+| all `/admin/*` | `AdminController::isAdmin` | Needs the `admin_token` cookie equal to `ADMIN_TOKEN` (compared with `hash_equals`) |
 
-Also: hardcoded secrets and an AWS-style key in `Config.php`, PHP errors shown to visitors (`display_errors`).
+Still present (medium and low, on purpose):
+
+| Where | Issue |
+|---|---|
+| `GET /search?q=`, file names in the list | Reflected and stored XSS (output not escaped) |
+| `GET /share` | Predictable token (`md5(id)`) |
+| `POST /import` | SSRF and TLS verification off |
+| `src/bootstrap.php` | PHP errors shown to visitors (`display_errors`) |
+| `src/Config.php` | Hardcoded secrets and an AWS-style key; `ADMIN_TOKEN` falls back to the hardcoded password |
 
 ## Run it (Docker)
 
@@ -50,7 +68,7 @@ Also: hardcoded secrets and an AWS-style key in `Config.php`, PHP errors shown t
 docker compose up --build
 ```
 
-Then open http://127.0.0.1:8080. Stop with `Ctrl+C` and `docker compose down`.
+Then open http://127.0.0.1:8080. Admin routes need a cookie `admin_token` with the value of `ADMIN_TOKEN` (the hardcoded password if the variable is not set). Stop with `Ctrl+C` and `docker compose down`.
 
 ## Scan it
 

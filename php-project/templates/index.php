@@ -13,8 +13,8 @@
 <ul>
 <?php foreach ($files as $f): ?>
     <li>
-        <a href="/download?name=<?= $f['name'] ?>"><?= $f['name'] ?></a> (<?= $f['size'] ?> bytes)
-        &middot; <a href="/share?id=<?= $f['id'] ?>&token=<?= md5($f['id']) ?>">share link</a>
+        <a href="/download?name=<?= $f['name'] ?>"><?= $f['original_name'] ?></a> (<?= $f['size'] ?> bytes)
+        &middot; <a href="/share?id=<?= $f['id'] ?>&token=<?= \MiniDrive\FileController::shareToken($f['id']) ?>">share link</a>
         <form method="post" action="/delete" style="display:inline">
             <input type="hidden" name="name" value="<?= $f['name'] ?>"><button>delete</button>
         </form>
