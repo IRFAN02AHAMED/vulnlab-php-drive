@@ -4,6 +4,9 @@ services:
     build: .
     ports:
       - "127.0.0.1:8080:80"
+    environment:
+      APP_SECRET: ${APP_SECRET:-dev-only-app-secret}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-only-admin-token}
     labels:
       blastradius.exposure: public
       blastradius.criticality: high

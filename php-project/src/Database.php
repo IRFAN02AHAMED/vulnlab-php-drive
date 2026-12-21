@@ -13,6 +13,7 @@ class Database
             $pdo->exec('CREATE TABLE IF NOT EXISTS files (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
+                original_name TEXT NOT NULL,
                 size INTEGER,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )');

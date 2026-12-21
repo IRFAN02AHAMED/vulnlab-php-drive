@@ -4,6 +4,7 @@ require __DIR__ . '/../src/bootstrap.php';
 
 use MiniDrive\AdminController;
 use MiniDrive\FileController;
+use Symfony\Component\HttpFoundation\Exception\RequestExceptionInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -24,5 +25,9 @@ $routes = [
 ];
 
 $handler = $routes[$request->getMethod() . ' ' . $request->getPathInfo()] ?? null;
-$response = $handler ? $handler() : new Response('Not found', 404);
+try {
+    $response = $handler ? $handler() : new Response('Not found', 404);
+} catch (RequestExceptionInterface $e) {
+    $response = new Response('Bad request', 400);
+}
 $response->send();
